@@ -1,0 +1,48 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *" # 每 6 小时执行一次（远小于 12 小时休眠阈值）
+  workflow_dispatch:       # 支持在 GitHub Actions 页面手动点运行测试
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Playwright & Chromium
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: Wake up / Keep alive Streamlit App
+        env:
+          APP_URL: "https://dashboard-sdb.streamlit.app"
+        run: |
+          python - << 'EOF'
+          import os
+          from playwright.sync_api import sync_playwright
+
+          url = os.environ["APP_URL"]
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              page.goto(url, wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(8000)
+
+              # 若检测到休眠按钮则自动点击唤醒
+              wake_btn = page.locator("button:has-text('Yes, get this app back up!')")
+              if wake_btn.count() > 0:
+                  print("检测到应用已休眠，正在点击唤醒...")
+                  wake_btn.first.click()
+                  page.wait_for_timeout(25000)
+                  print("唤醒完成！")
+              else:
+                  print("应用处于在线状态，已刷新活跃计时。")
+
+              browser.close()
+          EOF
